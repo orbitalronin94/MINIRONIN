@@ -1,0 +1,42 @@
+name: Audit master corpus for legacy model instructions
+
+on:
+  push:
+    paths:
+      - 'scripts/audit_master_corpus.py'
+      - '.github/workflows/audit-master-corpus.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download frozen master artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -fL --retry 4 --retry-all-errors \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            https://api.github.com/repos/orbitalronin94/MINIRONIN/actions/artifacts/15304379645/zip \
+            -o master-package.zip
+          test -s master-package.zip
+          unzip -l master-package.zip | head -40
+      - name: Scan source archives for legacy model identity and eval leakage
+        run: python scripts/audit_master_corpus.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: master-corpus-audit-${{ github.run_id }}
+          path: audit-report/
+          if-no-files-found: warn
+          retention-days: 90
