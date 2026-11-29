@@ -101,8 +101,20 @@ def main():
         raise RuntimeError("Rights-filtered WISELUMEN export is empty")
     digest=sha256_file(output)
     result=dict(source)
+    included_sources=[]
+    for item in source.get("sources",[]):
+        source_file=str(item.get("path",""))
+        kept=int(file_counts.get(source_file,0))
+        if kept:
+            entry=dict(item)
+            entry["records"]=kept
+            entry["records_written"]=kept
+            included_sources.append(entry)
     result.update({
         "schema":"minironin-wiselumen-shareable-export-v1",
+        "sources":included_sources,
+        "source_files":len(included_sources),
+        "excluded_source_files":max(0,len(source.get("sources",[]))-len(included_sources)),
         "record_count":counts["accepted_records"],
         "records_seen_in_unified_artifact":seen_rows,
         "train_jsonl_gz_bytes":output.stat().st_size,
