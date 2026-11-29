@@ -1,0 +1,124 @@
+name: Publish rights-filtered WISELUMEN corpus from unified artifact
+
+on:
+  workflow_run:
+    workflows: ["MINIRONIN — construir corpus unificado de entrenamiento"]
+    types: [completed]
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: minironin-wiselumen-shareable-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: ${{ github.event.workflow_run.conclusion != 'cancelled' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      PYTHONUNBUFFERED: "1"
+      SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download the completed unified training artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: minironin-unified-train-corpus-${{ github.event.workflow_run.id }}
+          repository: orbitalronin94/MINIRONIN
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: unified-input
+      - name: Verify canonical source artifact
+        run: |
+          set -euo pipefail
+          test -s unified-input/train.jsonl.gz
+          test -s unified-input/sources.json
+          test -s unified-input/quality-report.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          s=json.loads(Path("unified-input/sources.json").read_text(encoding="utf-8"))
+          q=json.loads(Path("unified-input/quality-report.json").read_text(encoding="utf-8"))
+          assert s["library_artifact_id"]=="minironin-library-v2"
+          assert s["synthetic_included"] is True
+          assert s["record_count"]>0 and len(s["train_jsonl_gz_sha256"])==64
+          assert q["library_artifact_id"]=="minironin-library-v2"
+          print("UNIFIED_SOURCE_READY",s["record_count"],s["train_jsonl_gz_bytes"])
+          PY
+      - name: Build rights-filtered WISELUMEN export
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/export_wiselumen_shareable.py
+          python scripts/export_wiselumen_shareable.py \
+            --input unified-input/train.jsonl.gz \
+            --sources unified-input/sources.json \
+            --manifest data/curated/wiselumen-shareable-library-v1.json \
+            --out-dir public-export
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          s=json.loads(Path("public-export/sources.json").read_text(encoding="utf-8"))
+          q=json.loads(Path("public-export/quality-report.json").read_text(encoding="utf-8"))
+          assert s["record_count"]>0 and s["synthetic_included"] is True
+          assert s["shareable_exclusion_counts"].get("rights_or_path_excluded",0)>0
+          assert q["library_artifact_id"]=="minironin-library-v2"
+          print("RIGHTS_FILTERED_EXPORT_VERIFIED",s["record_count"],s["shareable_exclusion_counts"])
+          PY
+      - name: Create checksums and release notes
+        run: |
+          set -euo pipefail
+          cat > public-export/RELEASE-README.md <<'EOF'
+          # MINIRONIN → WISELUMEN: rights-filtered Spanish training corpus
+
+          This release is derived from the unified MINIRONIN training artifact and applies the versioned public WISELUMEN library manifest.
+
+          - Papers documents are excluded because they are not redistributable as a standalone corpus.
+          - TDX thesis shards are excluded until document-level rights are established.
+          - Holdout, evaluation, test, validation, development and benchmark rows are excluded.
+          - Only source roots and curated paths admitted by the shareable manifest are retained.
+          - Synthetic examples remain marked and are reported separately; they are not counted as independent external knowledge.
+          - Source metadata, provenance, source revisions and license notes are retained per row.
+
+          The full compressed JSONL SHA-256 and every split release-part SHA-256 are listed in RELEASE-SHA256SUMS.
+          EOF
+          (
+            cd public-export
+            train_sha="$(sha256sum train.jsonl.gz | awk '{print $1}')"
+            printf "%s  train.jsonl.gz\n" "$train_sha" > RELEASE-SHA256SUMS
+            sha256sum sources.json quality-report.json wiselumen-shareable-library-v1.json RELEASE-README.md >> RELEASE-SHA256SUMS
+          )
+          split -b 1800M -d --suffix-length=3 public-export/train.jsonl.gz public-export/train.jsonl.gz.part-
+          for part in public-export/train.jsonl.gz.part-*; do
+            test -s "$part"
+            (cd public-export && sha256sum "$(basename "$part")" >> RELEASE-SHA256SUMS)
+          done
+      - name: Publish versioned shareable corpus release
+        run: |
+          set -euo pipefail
+          TAG="minironin-wiselumen-corpus-${SOURCE_RUN_ID}"
+          if gh release view "$TAG" --repo orbitalronin94/MINIRONIN >/dev/null 2>&1; then
+            echo "Release $TAG already exists; refusing to overwrite immutable corpus release" >&2
+            exit 1
+          fi
+          gh release create "$TAG" \
+            --repo orbitalronin94/MINIRONIN \
+            --title "MINIRONIN shareable corpus for WISELUMEN (${SOURCE_RUN_ID})" \
+            --notes-file public-export/RELEASE-README.md
+          for part in public-export/train.jsonl.gz.part-*; do
+            gh release upload "$TAG" "$part" --repo orbitalronin94/MINIRONIN
+          done
+          gh release upload "$TAG" \
+            public-export/sources.json \
+            public-export/quality-report.json \
+            public-export/wiselumen-shareable-library-v1.json \
+            public-export/RELEASE-README.md \
+            public-export/RELEASE-SHA256SUMS \
+            --repo orbitalronin94/MINIRONIN
+          echo "PUBLIC_WISELUMEN_CORPUS_RELEASE=https://github.com/orbitalronin94/MINIRONIN/releases/tag/${TAG}" >> "$GITHUB_STEP_SUMMARY"
