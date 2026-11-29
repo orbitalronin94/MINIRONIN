@@ -1,0 +1,105 @@
+name: Looped-MoRE 405M — 10-step CPU smoke (MINIRONIN 50% + FineWeb2-HQ 50%)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/looped-more-10-step-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: looped-more-10-step-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PYTHONUNBUFFERED: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - name: Checkout MINIRONIN corpus owner
+        uses: actions/checkout@v4
+
+      - name: Download the last successful unified MINIRONIN corpus artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: minironin-unified-train-corpus-42523463620
+          repository: orbitalronin94/MINIRONIN
+          run-id: 42523463620
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: corpus-artifact
+
+      - name: Verify the corpus artifact contents
+        run: |
+          set -euo pipefail
+          test -s corpus-artifact/train.jsonl.gz
+          (cd corpus-artifact && sha256sum -c SHA256SUMS)
+          python - <<'PY'
+          import gzip, json
+          from pathlib import Path
+          p=Path("corpus-artifact/quality-report.json")
+          q=json.loads(p.read_text(encoding="utf-8"))
+          print("MINIRONIN_CORPUS_REPORT", json.dumps({
+              "record_count": q.get("record_count"),
+              "synthetic_included": q.get("synthetic_included"),
+              "synthetic_and_source_counts": q.get("synthetic_and_source_counts"),
+              "datasets": len(q.get("datasets", {})),
+          }, sort_keys=True))
+          with gzip.open("corpus-artifact/train.jsonl.gz", "rt", encoding="utf-8") as f:
+              first=json.loads(next(f))
+          assert "text" in first and "synthetic" in first
+          print("MINIRONIN_ROW_SCHEMA_OK", sorted(first.keys()))
+          PY
+
+      - name: Checkout the current Wiselumen main implementation
+        uses: actions/checkout@v4
+        with:
+          repository: orbitalronin94/Wiselumen
+          ref: main
+          path: wiselumen-src
+          persist-credentials: false
+
+      - name: Install CPU training and corpus dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+          python -m pip install "datasets==4.4.1" "tokenizers==0.21.0"
+
+      - name: Run exactly 10 optimizer steps on the 50/50 corpus mix
+        shell: bash
+        run: |
+          set -euo pipefail
+          CODE_SHA="$(git -C wiselumen-src rev-parse HEAD)"
+          echo "WISELUMEN_MAIN_SHA=$CODE_SHA"
+          cd wiselumen-src
+          python experiments/looped_more/src/train_10_step_smoke.py \
+            --minironin-jsonl ../corpus-artifact/train.jsonl.gz \
+            --out artifacts/looped-more-smoke \
+            --steps 10 \
+            --context 128 \
+            --threads 4 \
+            --sample-docs-per-source 10000 \
+            --seed 20261129 \
+            --code-revision "$CODE_SHA" | tee artifacts/looped-more-smoke.log
+
+      - name: Publish measured timings and tokenizer
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: looped-more-405m-10-step-smoke-${{ github.run_id }}
+          path: |
+            wiselumen-src/artifacts/looped-more-smoke/result.json
+            wiselumen-src/artifacts/looped-more-smoke/tokenizer.json
+            wiselumen-src/artifacts/looped-more-smoke.log
+          if-no-files-found: warn
+          retention-days: 30
