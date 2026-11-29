@@ -20,6 +20,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Validate audit scanner syntax
+        run: python -m py_compile scripts/audit_master_corpus.py
       - name: Download frozen master artifact
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
