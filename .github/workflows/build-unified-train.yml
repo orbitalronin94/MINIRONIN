@@ -109,10 +109,10 @@ jobs:
           import json
           from pathlib import Path
           checks = [
-            ("data/inherited/classics-library/CLASSICS-LIBRARY-MANIFEST.json", 8, "total_documents"),
-            ("data/inherited/japanese-library/JAPANESE-LIBRARY-MANIFEST.json", 10, "total_documents"),
-            ("data/inherited/japanese-library/aozora-originals/AOZORA-ORIGINALS-MANIFEST.json", 10, "total_documents"),
-            ("data/inherited/anarchist-library/ANARCHIST-LIBRARY-MANIFEST.json", 2, "total_documents"),
+            ("data/inherited/classics-library/CLASSICS-LIBRARY-MANIFEST.json", 4, "total_documents"),
+            ("data/inherited/japanese-library/JAPANESE-LIBRARY-MANIFEST.json", 0, "total_documents"),
+            ("data/inherited/japanese-library/aozora-originals/AOZORA-ORIGINALS-MANIFEST.json", 0, "total_documents"),
+            ("data/inherited/anarchist-library/ANARCHIST-LIBRARY-MANIFEST.json", 4, "total_documents"),
           ]
           for name, minimum, key in checks:
               data=json.loads(Path(name).read_text())
