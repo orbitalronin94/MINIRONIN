@@ -69,8 +69,9 @@ def main():
             print(f"AUDIT_ARCHIVE_START {item.filename} bytes={item.file_size}",flush=True)
             with outer.open(item) as nested_stream:
                 with zipfile.ZipFile(nested_stream) as zf:
-                for member in zf.infolist():
-                    if not member.is_dir(): scan_member(zf,member,item.filename,w,counts)
+                    for member in zf.infolist():
+                        if not member.is_dir():
+                            scan_member(zf,member,item.filename,w,counts)
             print(f"AUDIT_ARCHIVE_DONE {item.filename}",flush=True)
     counts["candidate_rows_csv"]=hits_path
     counts["policy"]="Read-only heuristic scan; candidate hits require semantic review; historical mentions are not auto-rewritten."
