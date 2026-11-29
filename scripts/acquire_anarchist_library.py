@@ -35,14 +35,21 @@ def download_source(row):
         row["plain_text_url"],
         headers={"User-Agent": "MINIRONIN-research-corpus/1.0 (GitHub Actions; source attribution retained)"},
     )
-    for attempt in range(4):
+    last_error = None
+    for attempt in range(8):
         try:
-            with urllib.request.urlopen(request, timeout=90) as response:
-                return response.read()
-        except Exception:
-            if attempt == 3:
-                raise
-            time.sleep(2 ** attempt)
+            with urllib.request.urlopen(request, timeout=120) as response:
+                return row, response.read(), None
+        except Exception as exc:
+            last_error = exc
+            status = getattr(exc, "code", None)
+            if status is not None and status < 500 and status != 429:
+                break
+            if attempt < 7:
+                delay = min(90, 3 * (2 ** attempt))
+                print(f"RETRY_SOURCE id={row['id']} attempt={attempt+1}/8 wait_s={delay} error={exc}", flush=True)
+                time.sleep(delay)
+    return row, None, str(last_error)
 
 def main() -> None:
     parser = argparse.ArgumentParser()
@@ -60,8 +67,13 @@ def main() -> None:
         "rights_policy": "Project Gutenberg's US public-domain notice is not treated as worldwide clearance. The registry records a separate Spain term assessment; review and exclude separately credited third-party matter.",
         "sources": [],
     }
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        for row, raw in zip(approved, pool.map(download_source, approved)):
+    failures = []
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for row, raw, error in pool.map(download_source, approved):
+            if error:
+                failures.append({"id": row["id"], "title": row["title"], "error": error})
+                print(f"SOURCE_DOWNLOAD_SKIPPED id={row['id']} error={error}", flush=True)
+                continue
             body = clean_gutenberg(raw)
             tokens = row.get("semantic_token_ids", [])
             tagged = " ".join(f"[{token}]" for token in tokens) + "\n\n" + body + "\n"
@@ -89,6 +101,7 @@ def main() -> None:
                 "upstream_sha256": hashlib.sha256(raw).hexdigest(),
             })
             print(json.dumps(manifest["sources"][-1], ensure_ascii=False))
+    manifest["download_failures"] = failures
     manifest["total_documents"] = len(manifest["sources"])
     manifest["total_bytes"] = sum(x["bytes"] for x in manifest["sources"])
     (output / "ANARCHIST-LIBRARY-MANIFEST.json").write_text(
