@@ -1,0 +1,221 @@
+name: Collect all repository corpora into one raw master bundle
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: corpus-master-collection
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Checkout MINIRONIN
+        uses: actions/checkout@v4
+      - name: Copy MINIRONIN source data
+        run: |
+          set -euo pipefail
+          mkdir -p corpus-master/raw/MINIRONIN
+          for d in data sources datasets; do
+            if [ -d "$d" ]; then cp -a "$d" corpus-master/raw/MINIRONIN/; fi
+          done
+      - name: Collect HERETIC-RONIN
+        uses: actions/checkout@v4
+        with:
+          repository: orbitalronin94/HERETIC-RONIN
+          ref: main
+          path: corpus-master/raw/HERETIC-RONIN
+          sparse-checkout: |
+            data/datasets
+            data/drosophila
+            data/imports
+            data/sources
+            README.md
+          sparse-checkout-cone-mode: true
+      - name: Collect WISE-RONIN
+        uses: actions/checkout@v4
+        with:
+          repository: orbitalronin94/WISE-RONIN
+          ref: main
+          path: corpus-master/raw/WISE-RONIN
+          sparse-checkout: |
+            archive/v2/data
+            archive/v2/dataset_enano_70mb_parte1.jsonl
+            archive/v2/dataset_enano_70mb_parte2.jsonl
+            archive/v2/dataset_enano_70mb_parte3.jsonl
+            archive/v2/holdout_wise_ronin_500.jsonl
+            data
+            README.md
+          sparse-checkout-cone-mode: false
+      - name: Collect WISELUMEN
+        uses: actions/checkout@v4
+        with:
+          repository: orbitalronin94/Wiselumen
+          ref: main
+          path: corpus-master/raw/Wiselumen
+          sparse-checkout: |
+            Marper-Codice-Juntado (1).txt
+            corpus
+            data
+            lore
+            eval
+            README.md
+          sparse-checkout-cone-mode: false
+      - name: Collect Papers
+        uses: actions/checkout@v4
+        with:
+          repository: orbitalronin94/Papers
+          ref: main
+          path: corpus-master/raw/Papers
+          sparse-checkout: |
+            papers
+            research
+            README.md
+          sparse-checkout-cone-mode: true
+      - name: Collect Agent-Eval
+        uses: actions/checkout@v4
+        with:
+          repository: orbitalronin94/Agent-Eval
+          ref: main
+          path: corpus-master/raw/Agent-Eval
+          sparse-checkout: |
+            datasets
+            README.md
+          sparse-checkout-cone-mode: true
+      - name: Collect Sycophancy-audit fixtures
+        uses: actions/checkout@v4
+        with:
+          repository: orbitalronin94/Sycophancy-audit
+          ref: main
+          path: corpus-master/raw/Sycophancy-audit
+          sparse-checkout: |
+            tests/fixtures
+            README.md
+          sparse-checkout-cone-mode: true
+      - name: Collect cobol2py corpus and evaluation fixtures
+        uses: actions/checkout@v4
+        with:
+          repository: orbitalronin94/cobol2py
+          ref: main
+          path: corpus-master/raw/cobol2py
+          sparse-checkout: |
+            benchmarks/external-corpus
+            benchmarks/cases.json
+            benchmarks/holdout-record.json
+            benchmarks/holdout_best.json
+            tests/fixtures
+            README.md
+          sparse-checkout-cone-mode: false
+      - name: Download frozen WISE-RONIN V4 release
+        run: |
+          set -euo pipefail
+          d=corpus-master/raw/WISE-RONIN/releases/corpus-v4.0.0
+          mkdir -p "$d"
+          b=https://github.com/orbitalronin94/WISE-RONIN/releases/download/corpus-v4.0.0-public-20261125
+          curl -fL --retry 4 --retry-all-errors "$b/wise-ronin-corpus-v4.0.0.zip" -o "$d/wise-ronin-corpus-v4.0.0.zip"
+          curl -fL --retry 4 --retry-all-errors "$b/wise-ronin-corpus-v4.0.0.zip.sha256" -o "$d/wise-ronin-corpus-v4.0.0.zip.sha256"
+          (cd "$d" && sha256sum -c wise-ronin-corpus-v4.0.0.zip.sha256)
+      - name: Download frozen HERETIC release parts
+        run: |
+          set -euo pipefail
+          d=corpus-master/raw/HERETIC-RONIN/releases/minironin-corpus-2026-11-07
+          mkdir -p "$d"
+          b=https://github.com/orbitalronin94/HERETIC-RONIN/releases/download/minironin-corpus-2026-11-07
+          for f in heretic-corpus.part-0 heretic-corpus.part-1 parts.sha256 corpus.sha256; do
+            curl -fL --retry 4 --retry-all-errors "$b/$f" -o "$d/$f"
+          done
+          (cd "$d" && sha256sum -c parts.sha256)
+          test "$(stat -c%s "$d/heretic-corpus.part-0")" -eq 400000000
+          test "$(stat -c%s "$d/heretic-corpus.part-1")" -eq 349837093
+      - name: Build provenance and SHA-256 inventory
+        env:
+          COLLECTION_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json, shutil, subprocess
+          from pathlib import Path
+          root=Path("corpus-master")
+          raw=root/"raw"
+          repos=["MINIRONIN","HERETIC-RONIN","WISE-RONIN","Wiselumen","Papers","Agent-Eval","Sycophancy-audit","cobol2py"]
+          revisions={}
+          for repo in repos:
+              p=raw/repo
+              if (p/".git").exists():
+                  revisions[repo]=subprocess.check_output(["git","-C",str(p),"rev-parse","HEAD"],text=True).strip()
+                  shutil.rmtree(p/".git")
+              else:
+                  revisions[repo]="copied from MINIRONIN checkout"
+          entries=[]
+          sums=[]
+          for p in sorted(raw.rglob("*")):
+              if not p.is_file(): continue
+              h=hashlib.sha256()
+              with p.open("rb") as f:
+                  for block in iter(lambda:f.read(1024*1024),b""): h.update(block)
+              digest=h.hexdigest()
+              rel=p.relative_to(root).as_posix()
+              low=rel.lower()
+              if any(x in low for x in ("/holdout","/eval","/benchmark","/tests/","/validation","/test_")):
+                  role="quarantine_evaluation_not_for_training"
+              elif any(x in low for x in ("synthetic","drosophila","behavior","abstain","personality")):
+                  role="synthetic_or_behavioral_candidate"
+              elif low.endswith((".md",".txt")) or "/readme" in low:
+                  role="authored_or_documentary_source"
+              else:
+                  role="raw_corpus_candidate_unreviewed"
+              entries.append({"path":rel,"bytes":p.stat().st_size,"sha256":digest,"role":role})
+              sums.append(f"{digest}  {rel}")
+          manifest={
+            "schema":"corpus-master-raw-v1",
+            "created_by_workflow_run":__import__("os").environ["COLLECTION_RUN_ID"],
+            "policy":"Raw source-preserving collection. No deduplication, normalization, license adjudication or training admission has been performed.",
+            "excluded_repository":"orbitalronin94/RONIN-IA",
+            "private_repository_pending":["orbitalronin94/RONIN (private; deliberately not copied into a public artifact)"],
+            "base_corpus_artifact":{
+              "repository":"orbitalronin94/MINIRONIN","run_id":42679698690,
+              "artifact_id":13707282416,"artifact_name":"minironin-unified-train-corpus-42679698690",
+              "size_bytes":7330326614,
+              "sha256":"0c0c5deb2269ff8c81fe15e4cc36a2e611ac084ce8c98229316db9fc038f6857",
+              "status":"existing source artifact retained separately to avoid duplicating 7.33 GB"
+            },
+            "included_repositories":repos,"source_revisions":revisions,
+            "files_total":len(entries),"bytes_total":sum(x["bytes"] for x in entries),"files":entries
+          }
+          (root/"MASTER-MANIFEST.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+          (root/"SHA256SUMS").write_text("\n".join(sums)+"\n",encoding="utf-8")
+          (root/"README.md").write_text(
+            "# Corpus maestro bruto\n\n"
+            "Bundle complementario de los corpus encontrados en los repositorios del autor. "
+            "La base MINIRONIN de 7.33 GB se conserva como artefacto Actions independiente y está referenciada en MASTER-MANIFEST.json.\n\n"
+            "No se ha deduplicado, normalizado, balanceado ni validado para entrenamiento. "
+            "Los holdouts, evaluaciones, benchmarks y tests permanecen en bruto y se marcan como cuarentena. "
+            "Los sintéticos se etiquetan por ruta. La licencia de cada fuente debe revisarse antes de redistribuir o entrenar.\n\n"
+            "RONIN-IA se excluye por decisión previa. El repositorio privado RONIN queda pendiente y no se expone en este bundle público.\n",
+            encoding="utf-8")
+          print("CORPUS_MASTER_FILES",len(entries))
+          print("CORPUS_MASTER_BYTES",sum(x["bytes"] for x in entries))
+          PY
+          (cd corpus-master && sha256sum -c SHA256SUMS)
+      - name: Upload master supplement and provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-master-supplement-${{ github.run_id }}
+          path: corpus-master/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+      - name: Write collection summary
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          m=json.loads(Path("corpus-master/MASTER-MANIFEST.json").read_text())
+          print("# Corpus maestro bruto")
+          print(f"- Archivos adicionales: {m['files_total']}")
+          print(f"- Bytes adicionales: {m['bytes_total']:,}")
+          print("- Base MINIRONIN: 7,330,326,614 bytes; artifact 13707282416")
+          print("- RONIN-IA excluido; RONIN privado pendiente")
+          print("- Holdouts/evaluaciones clasificados como cuarentena")
+          PY
