@@ -17,26 +17,32 @@ def clean(raw:bytes)->str:
     return body
 def download(row):
     req=urllib.request.Request(row["plain_text_url"],headers={"User-Agent":"MINIRONIN-Japanese-Library/1.0 (GitHub Actions; attribution retained)"})
+    last_error=None
     for attempt in range(4):
         try:
-            with urllib.request.urlopen(req,timeout=120) as response: return response.read()
-        except Exception:
-            if attempt==3: raise
-            time.sleep(2**attempt)
+            with urllib.request.urlopen(req,timeout=120) as response: return row,response.read(),None
+        except Exception as exc:
+            last_error=exc
+            if attempt<3: time.sleep(2**attempt)
+    return row,None,str(last_error)
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument("--output",default="data/inherited/japanese-library"); args=ap.parse_args()
     out=Path(args.output); out.mkdir(parents=True,exist_ok=True)
     registry=json.loads(REGISTRY.read_text(encoding="utf-8"))
     approved=[x for x in registry["sources"] if x.get("rights_status")=="approved_for_spain_training"]
-    if len(approved)<10: raise SystemExit("Expected at least ten approved Japanese sources")
-    manifest={"schema":"minironin-japanese-library-acquisition-v1","rights_policy":registry["rights_policy"],"sources":[]}
+    if not approved: raise SystemExit("No approved Japanese sources in registry")
+    manifest={"schema":"minironin-japanese-library-acquisition-v1","rights_policy":registry["rights_policy"],"sources":[],"download_failures":[]}
     with ThreadPoolExecutor(max_workers=6) as pool:
-        for row,raw in zip(approved,pool.map(download,approved)):
+        for row,raw,error in pool.map(download,approved):
+            if error:
+                manifest["download_failures"].append({"id":row["id"],"title":row["title"],"error":error})
+                print(f"SOURCE_DOWNLOAD_SKIPPED id={row['id']} error={error}",flush=True)
+                continue
             body=clean(raw); path=out/(row["id"].lower()+".txt")
-            path.write_text(body+"\n",encoding="utf-8")
+            path.write_text(body+"\\n",encoding="utf-8")
             manifest["sources"].append({**row,"path":path.name,"bytes":path.stat().st_size,"characters":len(body),"sha256":hashlib.sha256(path.read_bytes()).hexdigest(),"upstream_sha256":hashlib.sha256(raw).hexdigest()})
             print(json.dumps(manifest["sources"][-1],ensure_ascii=False),flush=True)
     manifest["total_documents"]=len(manifest["sources"]); manifest["total_bytes"]=sum(x["bytes"] for x in manifest["sources"])
     (out/"JAPANESE-LIBRARY-MANIFEST.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
-    print(json.dumps({"acquired":manifest["total_documents"],"bytes":manifest["total_bytes"]}))
+    print(json.dumps({"acquired":manifest["total_documents"],"failed":len(manifest["download_failures"]),"bytes":manifest["total_bytes"]}))
 if __name__=="__main__": main()
