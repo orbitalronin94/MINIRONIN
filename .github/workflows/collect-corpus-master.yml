@@ -1,6 +1,10 @@
 name: Collect all repository corpora into one raw master bundle
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/collect-corpus-master.yml"
 permissions:
   contents: read
 concurrency:
