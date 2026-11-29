@@ -1,0 +1,98 @@
+name: Assemble complete corpus master artifact
+on:
+  workflow_run:
+    workflows: ["Collect all repository corpora into one raw master bundle"]
+    types: [completed]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  assemble:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Download original MINIRONIN unified corpus artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p master-package
+          url="https://api.github.com/repos/orbitalronin94/MINIRONIN/actions/artifacts/13707282416/zip"
+          curl -fL --retry 5 --retry-all-errors \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$url" -o master-package/01-MINIRONIN-unified-7.33GB.zip
+          echo "0c0c5deb2269ff8c81fe15e4cc36a2e611ac084ce8c98229316db9fc038f6857  master-package/01-MINIRONIN-unified-7.33GB.zip" | sha256sum -c -
+
+      - name: Download freshly collected repository supplement
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/orbitalronin94/MINIRONIN/actions/runs/$SOURCE_RUN_ID/artifacts"
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$api" -o /tmp/artifacts.json
+          ARTIFACT_ID="$(python -c 'import json; d=json.load(open("/tmp/artifacts.json")); a=[x for x in d["artifacts"] if x["name"].startswith("corpus-master-supplement-") and not x["expired"]]; assert len(a)==1, a; print(a[0]["id"])')"
+          EXPECTED_DIGEST="$(python -c 'import json; d=json.load(open("/tmp/artifacts.json")); a=[x for x in d["artifacts"] if x["name"].startswith("corpus-master-supplement-") and not x["expired"]]; print(a[0]["digest"].removeprefix("sha256:"))')"
+          url="https://api.github.com/repos/orbitalronin94/MINIRONIN/actions/artifacts/$ARTIFACT_ID/zip"
+          curl -fL --retry 5 --retry-all-errors \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$url" -o master-package/02-REPOSITORY-CORPORA-SUPPLEMENT.zip
+          echo "$EXPECTED_DIGEST  master-package/02-REPOSITORY-CORPORA-SUPPLEMENT.zip" | sha256sum -c -
+
+      - name: Create single master index and checksums
+        env:
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          cat > master-package/MASTER-README.txt <<'EOF'
+          CORPUS MAESTRO — PAQUETE UNIFICADO
+          
+          Este artefacto contiene dos archivos ZIP originales, agrupados en una única descarga:
+          01-MINIRONIN-unified-7.33GB.zip
+          02-REPOSITORY-CORPORA-SUPPLEMENT.zip
+          
+          Extraer ambos ZIP para recuperar los ficheros de origen. Se conserva la estructura de cada fuente.
+          El segundo ZIP incluye los materiales de HERETIC-RONIN, WISE-RONIN, Agent-Eval, Sycophancy-audit y cobol2py.
+          Se excluyen WISELUMEN/Marper/Palimpsesto por ser corpus de envenenamiento, Papers por restricciones de redistribución, RONIN-IA por decisión previa y el repositorio privado RONIN.
+          
+          Los holdouts, benchmarks, evaluaciones y tests están en cuarentena: no entrenar con ellos.
+          No se ha deduplicado, normalizado, balanceado ni revisado individualmente cada licencia. Este es el volcado bruto para refinar después.
+          EOF
+          cat > master-package/MASTER-SOURCES.json <<EOF
+          {
+            "schema": "corpus-master-single-artifact-v1",
+            "source_collection_run": "$SOURCE_RUN_ID",
+            "parts": [
+              {
+                "file": "01-MINIRONIN-unified-7.33GB.zip",
+                "source_repository": "orbitalronin94/MINIRONIN",
+                "source_run": 42679698690,
+                "source_artifact_id": 13707282416,
+                "size_bytes": 7330326614,
+                "sha256": "0c0c5deb2269ff8c81fe15e4cc36a2e611ac084ce8c98229316db9fc038f6857"
+              },
+              {
+                "file": "02-REPOSITORY-CORPORA-SUPPLEMENT.zip",
+                "source_repository": "orbitalronin94/MINIRONIN",
+                "source_run": "$SOURCE_RUN_ID",
+                "description": "HERETIC-RONIN, WISE-RONIN, Agent-Eval, Sycophancy-audit and cobol2py raw files"
+              }
+            ],
+            "excluded": ["WISELUMEN Marper/Palimpsesto poisoning corpus", "Papers restricted source material", "RONIN-IA", "private RONIN"],
+            "policy": "Raw collection only; deduplication, cleaning, license review and training admission are later stages."
+          }
+          EOF
+          (cd master-package && sha256sum *.zip > SHA256SUMS)
+          du -h master-package/*
+
+      - name: Upload one complete master artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CORPUS-MASTER-COMPLETE-${{ github.event.workflow_run.id }}
+          path: master-package/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
