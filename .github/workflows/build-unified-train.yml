@@ -356,7 +356,7 @@ jobs:
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
             --title "MINIRONIN shareable corpus for WISELUMEN (\${GITHUB_RUN_ID})" \
             --notes-file wiselumen-shareable/RELEASE-README.md
-          split -b 1800M --filter='set -e; part="$FILE"; cat > "$part"; digest="$(sha256sum "$part" | awk "{print \\$1}")"; printf "%s  %s\\n" "$digest" "$(basename "$part")" >> "$OUT/RELEASE-SHA256SUMS"; gh release upload "$TAG" "$part" --repo "$GITHUB_REPOSITORY"; rm -f "$part"' \
+          split -b 1800M --filter='set -e; part="$FILE"; cat > "$part"; digest="$(sha256sum "$part")"; digest="${digest%% *}"; printf "%s  %s\\n" "$digest" "$(basename "$part")" >> "$OUT/RELEASE-SHA256SUMS"; gh release upload "$TAG" "$part" --repo "$GITHUB_REPOSITORY"; rm -f "$part"' \
             wiselumen-shareable/train.jsonl.gz "\${RUNNER_TEMP}/train.jsonl.gz.part-"
           rm -f wiselumen-shareable/train.jsonl.gz
           (
