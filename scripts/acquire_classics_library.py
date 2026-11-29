@@ -26,13 +26,13 @@ def download_source(row):
         headers={"User-Agent": "MINIRONIN-classics-corpus/1.0 (GitHub Actions; provenance retained)"},
     )
     last_error = None
-    for attempt in range(4):
+    for attempt in range(3):
         try:
-            with urllib.request.urlopen(request, timeout=120) as response:
+            with urllib.request.urlopen(request, timeout=20) as response:
                 return row, response.read(), None
         except Exception as exc:
             last_error = exc
-            if attempt < 3:
+            if attempt < 2:
                 time.sleep(2 ** attempt)
     return row, None, str(last_error)
 
@@ -54,7 +54,7 @@ def main() -> None:
                 continue
             body = clean_gutenberg(raw)
             tokens = row.get("semantic_token_ids", [])
-            tagged = " ".join(f"[{token}]" for token in tokens) + "\\n\\n" + body + "\\n"
+            tagged = " ".join(f"[{token}]" for token in tokens) + "\n\n" + body + "\n"
             slug = re.sub(r"[^a-z0-9]+", "-", row["id"].lower()).strip("-")
             destination = output / f"{slug}.txt"
             destination.write_text(tagged, encoding="utf-8")
