@@ -25,14 +25,16 @@ def download_source(row):
         row["plain_text_url"],
         headers={"User-Agent": "MINIRONIN-classics-corpus/1.0 (GitHub Actions; provenance retained)"},
     )
+    last_error = None
     for attempt in range(4):
         try:
             with urllib.request.urlopen(request, timeout=120) as response:
-                return response.read()
-        except Exception:
-            if attempt == 3:
-                raise
-            time.sleep(2 ** attempt)
+                return row, response.read(), None
+        except Exception as exc:
+            last_error = exc
+            if attempt < 3:
+                time.sleep(2 ** attempt)
+    return row, None, str(last_error)
 
 def main() -> None:
     parser = argparse.ArgumentParser()
@@ -43,11 +45,16 @@ def main() -> None:
     approved = [x for x in registry["sources"] if x.get("rights_status") == "approved_for_spain_training"]
     if not approved: raise SystemExit("No approved classics sources")
     manifest = {"schema":"minironin-classics-acquisition-v1","policy":"Only explicitly approved source rows are downloaded; translated works remain gated pending territorial review.","sources":[]}
+    failures = []
     with ThreadPoolExecutor(max_workers=6) as pool:
-        for row, raw in zip(approved, pool.map(download_source, approved)):
+        for row, raw, error in pool.map(download_source, approved):
+            if error:
+                failures.append({"id": row["id"], "title": row["title"], "error": error})
+                print(f"SOURCE_DOWNLOAD_SKIPPED id={row['id']} error={error}", flush=True)
+                continue
             body = clean_gutenberg(raw)
             tokens = row.get("semantic_token_ids", [])
-            tagged = " ".join(f"[{token}]" for token in tokens) + "\n\n" + body + "\n"
+            tagged = " ".join(f"[{token}]" for token in tokens) + "\\n\\n" + body + "\\n"
             slug = re.sub(r"[^a-z0-9]+", "-", row["id"].lower()).strip("-")
             destination = output / f"{slug}.txt"
             destination.write_text(tagged, encoding="utf-8")
@@ -63,6 +70,37 @@ def main() -> None:
                 "upstream_sha256":hashlib.sha256(raw).hexdigest()
             })
             print(json.dumps(manifest["sources"][-1],ensure_ascii=False),flush=True)
+
+    curated_dir = output / "curated"
+    curated_count = 0
+    for path in sorted(curated_dir.glob("*.md")):
+        raw_text = path.read_text(encoding="utf-8")
+        front = raw_text.split("---", 2)[1] if raw_text.startswith("---") else ""
+        metadata = {}
+        for line in front.splitlines():
+            if ":" not in line:
+                continue
+            key, value = line.split(":", 1)
+            metadata[key.strip()] = value.strip().strip('"')
+        manifest["sources"].append({
+            "id": "CURATED-" + path.stem.upper(),
+            "title": metadata.get("title", path.stem),
+            "author": metadata.get("author_reference"),
+            "language": metadata.get("language", "es"),
+            "upstream_url": metadata.get("source_url"),
+            "rights_status": "original_curatorial_synthesis_source_text_not_reproduced",
+            "license_note": "Original curatorial synthesis in MINIRONIN repository; source text is not reproduced. Source rights remain separate.",
+            "document_type": metadata.get("document_type", "original_curatorial_synthesis"),
+            "source_text_reproduced": False,
+            "path": "curated/" + path.name,
+            "bytes": path.stat().st_size,
+            "characters": len(raw_text),
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        })
+        curated_count += 1
+    manifest["download_failures"] = failures
+    manifest["curated_syntheses_included"] = curated_count
+    manifest["downloaded_source_texts"] = len(manifest["sources"]) - curated_count
     manifest["total_documents"]=len(manifest["sources"])
     manifest["total_bytes"]=sum(x["bytes"] for x in manifest["sources"])
     (output/"CLASSICS-LIBRARY-MANIFEST.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
