@@ -101,14 +101,44 @@ def main() -> None:
                 "upstream_sha256": hashlib.sha256(raw).hexdigest(),
             })
             print(json.dumps(manifest["sources"][-1], ensure_ascii=False))
+    # Keep authored Spanish curatorial syntheses even when Gutenberg is temporarily unavailable.
+    curated_dir = output / "curated"
+    curated_count = 0
+    for path in sorted(curated_dir.glob("*.md")):
+        raw_text = path.read_text(encoding="utf-8")
+        front = raw_text.split("---", 2)[1] if raw_text.startswith("---") else ""
+        metadata = {}
+        for line in front.splitlines():
+            if ":" not in line:
+                continue
+            key, value = line.split(":", 1)
+            metadata[key.strip()] = value.strip().strip('"')
+        manifest["sources"].append({
+            "id": "CURATED-" + path.stem.upper(),
+            "title": metadata.get("title", path.stem),
+            "author": metadata.get("author_reference"),
+            "language": metadata.get("language", "es"),
+            "upstream_url": metadata.get("source_url"),
+            "rights_status": "original_curatorial_synthesis_source_text_not_reproduced",
+            "license_note": "Original curatorial synthesis in MINIRONIN repository; source text is not reproduced. Source rights remain separate.",
+            "document_type": metadata.get("document_type", "original_curatorial_synthesis"),
+            "source_text_reproduced": False,
+            "path": "curated/" + path.name,
+            "bytes": path.stat().st_size,
+            "characters": len(raw_text),
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        })
+        curated_count += 1
     manifest["download_failures"] = failures
+    manifest["curated_syntheses_included"] = curated_count
+    manifest["downloaded_source_texts"] = len(manifest["sources"]) - curated_count
     manifest["total_documents"] = len(manifest["sources"])
     manifest["total_bytes"] = sum(x["bytes"] for x in manifest["sources"])
     (output / "ANARCHIST-LIBRARY-MANIFEST.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     if len(manifest["sources"]) < 2:
-        raise SystemExit("Expected at least two approved source texts")
+        raise SystemExit("Expected at least two approved source texts or authored curated syntheses")
     print(json.dumps({"acquired": len(manifest["sources"]), "bytes": manifest["total_bytes"]}, ensure_ascii=False))
 
 
