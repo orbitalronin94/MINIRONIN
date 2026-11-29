@@ -52,31 +52,6 @@ jobs:
             data
             README.md
           sparse-checkout-cone-mode: false
-      - name: Collect WISELUMEN
-        uses: actions/checkout@v4
-        with:
-          repository: orbitalronin94/Wiselumen
-          ref: main
-          path: corpus-master/raw/Wiselumen
-          sparse-checkout: |
-            Marper-Codice-Juntado (1).txt
-            corpus
-            data
-            lore
-            eval
-            README.md
-          sparse-checkout-cone-mode: false
-      - name: Collect Papers
-        uses: actions/checkout@v4
-        with:
-          repository: orbitalronin94/Papers
-          ref: main
-          path: corpus-master/raw/Papers
-          sparse-checkout: |
-            papers
-            research
-            README.md
-          sparse-checkout-cone-mode: true
       - name: Collect Agent-Eval
         uses: actions/checkout@v4
         with:
@@ -142,7 +117,7 @@ jobs:
           from pathlib import Path
           root=Path("corpus-master")
           raw=root/"raw"
-          repos=["MINIRONIN","HERETIC-RONIN","WISE-RONIN","Wiselumen","Papers","Agent-Eval","Sycophancy-audit","cobol2py"]
+          repos=["MINIRONIN","HERETIC-RONIN","WISE-RONIN","Agent-Eval","Sycophancy-audit","cobol2py"]
           revisions={}
           for repo in repos:
               p=raw/repo
@@ -196,7 +171,7 @@ jobs:
             "No se ha deduplicado, normalizado, balanceado ni validado para entrenamiento. "
             "Los holdouts, evaluaciones, benchmarks y tests permanecen en bruto y se marcan como cuarentena. "
             "Los sintéticos se etiquetan por ruta. La licencia de cada fuente debe revisarse antes de redistribuir o entrenar.\n\n"
-            "RONIN-IA se excluye por decisión previa. El repositorio privado RONIN queda pendiente y no se expone en este bundle público.\n",
+            "RONIN-IA se excluye por decisión previa. WISELUMEN/Marper/Palimpsesto se excluyen por ser corpus de envenenamiento. Papers se excluye por sus restricciones de redistribución. El repositorio privado RONIN queda pendiente.\n",
             encoding="utf-8")
           print("CORPUS_MASTER_FILES",len(entries))
           print("CORPUS_MASTER_BYTES",sum(x["bytes"] for x in entries))
@@ -220,6 +195,6 @@ jobs:
           print(f"- Archivos adicionales: {m['files_total']}")
           print(f"- Bytes adicionales: {m['bytes_total']:,}")
           print("- Base MINIRONIN: 7,330,326,614 bytes; artifact 13707282416")
-          print("- RONIN-IA excluido; RONIN privado pendiente")
+          print("- RONIN-IA y WISELUMEN/Marper/Palimpsesto excluidos; Papers excluido por derechos; RONIN privado pendiente")
           print("- Holdouts/evaluaciones clasificados como cuarentena")
           PY
