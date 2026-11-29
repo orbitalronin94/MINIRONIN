@@ -1,0 +1,50 @@
+name: Summarize frozen master corpus audit
+on:
+  push:
+    paths:
+      - '.github/workflows/summarize-master-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  summarize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download completed read-only audit report
+        uses: actions/download-artifact@v4
+        with:
+          name: master-corpus-audit-46249710339
+          repository: orbitalronin94/MINIRONIN
+          run-id: 46249710339
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: audit-report
+      - name: Summarize candidate hits and quarantine paths
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import csv, json
+          from collections import Counter
+          from pathlib import Path
+          root=Path("audit-report")
+          summary=json.loads((root/"summary.json").read_text())
+          rows=list(csv.DictReader((root/"legacy-model-candidates.csv").open(encoding="utf-8")))
+          kinds=Counter(r["candidate_type"] for r in rows)
+          paths=Counter((r["package"],r["path"]) for r in rows)
+          print("# Frozen master corpus audit")
+          print(f"- Files scanned: {summary['files_seen']:,}")
+          print(f"- Text lines scanned: {summary['text_lines']:,}")
+          print(f"- Candidate hits: {summary['legacy_hits']:,}")
+          print(f"- Quarantine-named files: {summary['quarantine_files']:,}")
+          print(f"- Read errors: {summary['read_errors']:,}")
+          print("\n## Candidate types")
+          for k,v in kinds.most_common():
+              print(f"- {k}: {v}")
+          print("\n## Most-hit files (manual semantic review required)")
+          for (pkg,path),n in paths.most_common(30):
+              print(f"- {n} hits — `{pkg}` :: `{path}`")
+          print("\n## Candidate examples")
+          for row in rows[:80]:
+              print(f"- [{row['candidate_type']}] `{row['path']}:{row['line']}` — {row['sample'][:260]}")
+          PY
+          cat "$GITHUB_STEP_SUMMARY"
