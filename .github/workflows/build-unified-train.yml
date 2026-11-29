@@ -13,6 +13,7 @@ on:
       - "scripts/build_unified_train.py"
       - "scripts/audit_library_composition.py"
       - "data/curated/library-artifact-v2.json"
+      - "data/curated/wiselumen-shareable-library-v1.json"
       - "scripts/acquire_japanese_library.py"
       - "scripts/acquire_aozora_japanese_originals.py"
       - "data/japan/SOURCES.json"
@@ -38,7 +39,7 @@ on:
       - "scripts/acquire_bne_hemeroteca_ocr_spanish.py"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: minironin-unified-train-corpus-v2
@@ -298,3 +299,77 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 90
+
+      - name: Construir export público para WISELUMEN sin los documentos no redistribuibles
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf unified-train
+          python scripts/build_unified_train.py --library-manifest data/curated/wiselumen-shareable-library-v1.json --output-dir wiselumen-shareable
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root=Path("wiselumen-shareable")
+          sources=json.loads((root/"sources.json").read_text())
+          quality=json.loads((root/"quality-report.json").read_text())
+          paths=[x["path"] for x in sources["sources"]]
+          if any("data/inherited/papers/" in p for p in paths):
+              raise SystemExit("Papers documents leaked into public corpus export")
+          if quality["record_count"] <= 0 or not quality["synthetic_included"]:
+              raise SystemExit("Unexpected empty corpus or synthetic policy")
+          if "data/inherited/papers/" not in quality["rights_exclusion_patterns"]:
+              raise SystemExit("Papers exclusion is missing from corpus metadata")
+          print("WISELUMEN_SHAREABLE_CORPUS_READY",quality["record_count"],"records",
+                "synthetic",quality["synthetic_and_source_counts"])
+          PY
+          cp data/curated/wiselumen-shareable-library-v1.json wiselumen-shareable/
+          tar -czf wiselumen-shareable/provenance.tar.gz -C wiselumen-shareable provenance
+          cat > wiselumen-shareable/RELEASE-README.md <<'EOF'
+          # MINIRONIN → WISELUMEN: public shareable training corpus
+
+          This release contains the MINIRONIN unified training corpus prepared for reuse by WISELUMEN.
+
+          - The nine Papers Markdown documents are explicitly excluded: their repository notice permits internal training use, not redistribution as an independent corpus.
+          - Holdout, evaluation, benchmark, test and validation paths are excluded by the corpus builder.
+          - Synthetic curricula are included and remain explicitly marked as synthetic; they must not be counted as independent external facts.
+          - TDX thesis shards remain quarantined because document-level rights were not established.
+          - External-source licenses and attribution are source-specific. The MINIRONIN MIT license applies to repository code, not automatically to every dataset row. Consult sources.json, quality-report.json, provenance.tar.gz and the shareable library manifest before redistribution.
+
+          ## Reconstruct the corpus
+
+          Download every train.jsonl.gz.part-* asset from this release into one directory, together with RELEASE-SHA256SUMS, then run:
+
+              cat train.jsonl.gz.part-* > train.jsonl.gz
+              sha256sum -c RELEASE-SHA256SUMS
+              gzip -t train.jsonl.gz
+
+          The resulting train.jsonl.gz is the canonical JSONL stream. Each row retains its source, license note, dataset, domain and metadata.
+          EOF
+          (
+            cd wiselumen-shareable
+            train_sha="$(sha256sum train.jsonl.gz | awk '{print $1}')"
+            printf "%s  train.jsonl.gz\n" "$train_sha" > RELEASE-SHA256SUMS
+          )
+          TAG="minironin-wiselumen-corpus-\${GITHUB_RUN_ID}"
+          export TAG OUT="wiselumen-shareable"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --title "MINIRONIN shareable corpus for WISELUMEN (\${GITHUB_RUN_ID})" \
+            --notes-file wiselumen-shareable/RELEASE-README.md
+          split -b 1800M --filter='set -e; part="$FILE"; cat > "$part"; digest="$(sha256sum "$part" | awk "{print \\$1}")"; printf "%s  %s\\n" "$digest" "$(basename "$part")" >> "$OUT/RELEASE-SHA256SUMS"; gh release upload "$TAG" "$part" --repo "$GITHUB_REPOSITORY"; rm -f "$part"' \
+            wiselumen-shareable/train.jsonl.gz "\${RUNNER_TEMP}/train.jsonl.gz.part-"
+          rm -f wiselumen-shareable/train.jsonl.gz
+          (
+            cd wiselumen-shareable
+            sha256sum sources.json quality-report.json SHA256SUMS provenance.tar.gz wiselumen-shareable-library-v1.json RELEASE-README.md >> RELEASE-SHA256SUMS
+          )
+          gh release upload "$TAG" \
+            wiselumen-shareable/sources.json \
+            wiselumen-shareable/quality-report.json \
+            wiselumen-shareable/SHA256SUMS \
+            wiselumen-shareable/provenance.tar.gz \
+            wiselumen-shareable/wiselumen-shareable-library-v1.json \
+            wiselumen-shareable/RELEASE-README.md \
+            wiselumen-shareable/RELEASE-SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY"
+          echo "PUBLIC_WISELUMEN_CORPUS_RELEASE=https://github.com/\${GITHUB_REPOSITORY}/releases/tag/\${TAG}" >> "$GITHUB_STEP_SUMMARY"
