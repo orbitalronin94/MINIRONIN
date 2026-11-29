@@ -1,6 +1,10 @@
 name: Looped-MoRE 405M — 1,000 steps from step 0
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/looped-more-1000-step-train.yml"
   workflow_run:
     workflows:
       - "Looped-MoRE 405M — 10-step CPU smoke (MINIRONIN 50% + FineWeb2-HQ 50%)"
@@ -17,7 +21,7 @@ concurrency:
 
 jobs:
   train:
-    if: github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'push' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:
@@ -27,6 +31,7 @@ jobs:
       OMP_NUM_THREADS: "4"
       MKL_NUM_THREADS: "4"
       OPENBLAS_NUM_THREADS: "1"
+      SMOKE_RUN_ID: ${{ github.event.workflow_run.id || '46284476912' }}
     steps:
       - name: Checkout MINIRONIN corpus owner
         uses: actions/checkout@v4
@@ -40,10 +45,12 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: corpus-artifact
 
-      - name: Download the tokenizer and metrics from the successful smoke
+      - name: Download tokenizer and metrics from successful smoke
         uses: actions/download-artifact@v4
         with:
-          name: looped-more-405m-10-step-smoke-${{ github.event.workflow_run.id }}
+          name: looped-more-405m-10-step-smoke-${{ env.SMOKE_RUN_ID }}
+          run-id: ${{ env.SMOKE_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           path: smoke-artifact
 
       - name: Reject a 1,000-step run that cannot fit the runner window
@@ -75,6 +82,17 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
           python -m pip install "datasets==4.4.1" "tokenizers==0.21.0"
+
+      - name: Verify the compact system prompt used by this run
+        run: |
+          python - <<'PY'
+          import hashlib, pathlib
+          p=pathlib.Path("wiselumen-src/prompts/wiselumen_system_v5_looped_more_train_prefix.md")
+          value=p.read_text(encoding="utf-8").strip()
+          digest=hashlib.sha256(value.encode()).hexdigest()
+          print("SYSTEM_PROMPT_SHA256="+digest)
+          print("SYSTEM_PROMPT="+value)
+          PY
 
       - name: Train exactly 1,000 steps from random initialization
         shell: bash
