@@ -91,7 +91,7 @@ def main():
                 if not text:
                     counts["empty_text"]+=1
                     continue
-                dst.write((json.dumps(row,ensure_ascii=False,separators=(",",":"),default=str)+"\\n").encode("utf-8"))
+                dst.write((json.dumps(row,ensure_ascii=False,separators=(",",":"),default=str)+"\n").encode("utf-8"))
                 counts["accepted_records"]+=1
                 file_counts[path]+=1
                 source_counts[str(row.get("source") or row.get("dataset") or "unknown")]+=1
@@ -126,9 +126,9 @@ def main():
         "rights_exclusion_patterns","rights_exclusions_applied","unique_normalized_texts",
         "exclude_synthetic","quality_policy","volume_policy"
     )}
-    (out/"sources.json").write_text(json.dumps(result,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
-    (out/"quality-report.json").write_text(json.dumps(quality,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
-    (out/"wiselumen-shareable-library-v1.json").write_text(json.dumps(library,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+    (out/"sources.json").write_text(json.dumps(result,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    (out/"quality-report.json").write_text(json.dumps(quality,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    (out/"wiselumen-shareable-library-v1.json").write_text(json.dumps(library,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     print("WISELUMEN_SHAREABLE_EXPORT_READY",json.dumps({
         "records":counts["accepted_records"],"gzip_bytes":output.stat().st_size,
         "sha256":digest,"synthetic":dict(synthetic_counts),
