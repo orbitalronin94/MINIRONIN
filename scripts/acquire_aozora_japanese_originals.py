@@ -46,7 +46,17 @@ def main():
     ap.add_argument("--max-works",type=int,default=280)
     args=ap.parse_args()
     out=Path(args.output); out.mkdir(parents=True,exist_ok=True)
-    catalog=json.loads(fetch(BASE+"/catalog.json").decode("utf-8"))
+    try:
+        catalog=json.loads(fetch(BASE+"/catalog.json").decode("utf-8"))
+    except Exception as exc:
+        manifest={"schema":"minironin-aozora-japanese-originals-v1",
+          "upstream":"Soranoha Aozora Bunko TEI Corpus; source texts from Aozora Bunko",
+          "rights_gate":"Only original Japanese works by whitelisted authors with individual public-domain confirmation.",
+          "catalog_work_count":0,"candidates_before_page_check":0,"sources":[],
+          "skipped":[],"catalog_error":str(exc)[:500],"total_documents":0,"total_bytes":0}
+        (out/"AOZORA-ORIGINALS-MANIFEST.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+        print(json.dumps({"catalog_works":0,"acquired":0,"catalog_error":str(exc)[:200]},ensure_ascii=False))
+        return
     works=catalog.get("works",[])
     candidates=[]
     for work in works:
