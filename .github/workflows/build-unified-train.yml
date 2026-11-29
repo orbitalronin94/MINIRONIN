@@ -5,45 +5,15 @@ on:
   push:
     branches: [main]
     paths:
-      - ".github/workflows/build-unified-train.yml"
-      - ".github/workflows/train-150k-from-500k-unified.yml"
-      - ".github/workflows/train-150k-from-650k-unified.yml"
-      - ".github/workflows/train-150k-from-810k-nonsynthetic.yml"
-      - "scripts/train_long_run.py"
-      - "scripts/build_unified_train.py"
-      - "scripts/audit_library_composition.py"
-      - "data/curated/library-artifact-v2.json"
-      - "data/curated/wiselumen-shareable-library-v1.json"
-      - "scripts/acquire_japanese_library.py"
-      - "scripts/acquire_aozora_japanese_originals.py"
-      - "data/japan/SOURCES.json"
-      - "scripts/generate_synthetic_curricula.py"
-      - "scripts/generate_basic_curricula.py"
-      - "scripts/build_abstention_datasets.py"
-      - "scripts/build_personality_datasets.py"
-      - "scripts/build_lexicon_dataset.py"
-      - "scripts/generate_abstention_dataset.py"
-      - "scripts/validate_lexicon_dataset.py"
-      - "scripts/acquire_anarchist_library.py"
-      - "scripts/acquire_classics_library.py"
-      - "data/classics/SOURCES.json"
-      - "data/anarchist/SOURCES.jsonl"
-      - "data/curated/sources/LEXICON-DEL-ESPERPENTO-ALGORITMICO.md"
-      - "data/inherited/wikimedia-es/**"
-      - "data/curated/accepted/**"
-      - "scripts/acquire_boe_legislation_es.py"
-      - "scripts/acquire_common_corpus_spanish.py"
-      - "scripts/acquire_slr_bench_spanish.py"
-      - "scripts/acquire_alia_cultural_heritage.py"
-      - "scripts/acquire_minerva_scientific_spanish.py"
-      - "scripts/acquire_bne_hemeroteca_ocr_spanish.py"
+      - "configs/rebuild-unified-corpus.trigger"
+
 
 permissions:
   contents: write
 
 concurrency:
   group: minironin-unified-train-corpus-v2
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
