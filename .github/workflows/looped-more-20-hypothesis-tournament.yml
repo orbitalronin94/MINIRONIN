@@ -1,0 +1,88 @@
+name: Looped-MoRE 405M — 20-hypothesis CPU throughput tournament
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/looped-more-20-hypothesis-tournament.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: looped-more-405m-20-hypothesis-tournament
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    name: ${{ matrix.hypothesis }} — main vs hypothesis
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        hypothesis:
+          - threads_1
+          - threads_2
+          - threads_3
+          - threads_5
+          - threads_6
+          - threads_8
+          - mkldnn_off
+          - adamw_foreach_true
+          - adamw_foreach_false
+          - matmul_precision_high
+          - matmul_precision_medium
+          - flush_denormal_true
+          - flush_denormal_false
+          - zero_grad_none_false
+          - mkldnn_deterministic_true
+          - mkldnn_deterministic_false
+          - sdpa_math_only
+          - top_k_1
+          - top_k_4
+          - loop_disabled
+    env:
+      PYTHONUNBUFFERED: "1"
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+      OPENBLAS_NUM_THREADS: "1"
+      TOKENIZERS_PARALLELISM: "false"
+    steps:
+      - name: Checkout tournament coordinator
+        uses: actions/checkout@v4
+
+      - name: Checkout exact model implementation from Wiselumen main
+        uses: actions/checkout@v4
+        with:
+          repository: orbitalronin94/Wiselumen
+          ref: main
+          path: wiselumen-src
+          persist-credentials: false
+
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+
+      - name: Run paired 10-step main vs hypothesis benchmark
+        run: |
+          set -euo pipefail
+          CODE_SHA="$(git -C wiselumen-src rev-parse HEAD)"
+          echo "MODEL_CODE_SHA=$CODE_SHA"
+          cd wiselumen-src/experiments/looped_more/src
+          python benchmark_20_hypotheses.py \
+            --hypothesis "${{ matrix.hypothesis }}" \
+            --seed 20261129 \
+            --out "tournament-${{ matrix.hypothesis }}.json"
+
+      - name: Publish paired benchmark result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: looped-more-405m-tournament-${{ matrix.hypothesis }}-${{ github.run_id }}
+          path: wiselumen-src/experiments/looped_more/src/tournament-${{ matrix.hypothesis }}.json
+          if-no-files-found: warn
+          retention-days: 30
