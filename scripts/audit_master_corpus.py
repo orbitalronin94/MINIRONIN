@@ -68,8 +68,7 @@ def main():
         for item in nested:
             print(f"AUDIT_ARCHIVE_START {item.filename} bytes={item.file_size}",flush=True)
             with outer.open(item) as nested_stream:
-                data=io.BytesIO(nested_stream.read())
-            with zipfile.ZipFile(data) as zf:
+                with zipfile.ZipFile(nested_stream) as zf:
                 for member in zf.infolist():
                     if not member.is_dir(): scan_member(zf,member,item.filename,w,counts)
             print(f"AUDIT_ARCHIVE_DONE {item.filename}",flush=True)
