@@ -36,18 +36,18 @@ def download_source(row):
         headers={"User-Agent": "MINIRONIN-research-corpus/1.0 (GitHub Actions; source attribution retained)"},
     )
     last_error = None
-    for attempt in range(8):
+    for attempt in range(3):
         try:
-            with urllib.request.urlopen(request, timeout=120) as response:
+            with urllib.request.urlopen(request, timeout=20) as response:
                 return row, response.read(), None
         except Exception as exc:
             last_error = exc
             status = getattr(exc, "code", None)
             if status is not None and status < 500 and status != 429:
                 break
-            if attempt < 7:
-                delay = min(90, 3 * (2 ** attempt))
-                print(f"RETRY_SOURCE id={row['id']} attempt={attempt+1}/8 wait_s={delay} error={exc}", flush=True)
+            if attempt < 2:
+                delay = min(12, 3 * (2 ** attempt))
+                print(f"RETRY_SOURCE id={row['id']} attempt={attempt+1}/3 wait_s={delay} error={exc}", flush=True)
                 time.sleep(delay)
     return row, None, str(last_error)
 
