@@ -5,7 +5,8 @@ import argparse, hashlib, json, math, random, sys, time
 from pathlib import Path
 import torch
 ROOT=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(ROOT/"src")); sys.path.insert(0,str(ROOT/"scripts"))
+# Put the model package ahead of scripts/minironin.py, which is only a CLI shim.
+sys.path.insert(0,str(ROOT/"scripts")); sys.path.insert(0,str(ROOT/"src"))
 from minironin import MiniRoninLM, ModelConfig
 from train_long_run import ACTIVE_VOCAB, BATCH_SIZE, SEQUENCE_LENGTH, load_training_data, evaluate, learning_rate
 
